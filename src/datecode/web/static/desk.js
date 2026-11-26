@@ -5,7 +5,7 @@ const code = document.body.dataset.endpoint;
 const endpoint = `/api/${code}`;
 const nav = [...document.querySelectorAll('[data-stage]')];
 let currentBatch = null;
-const order = {key:'单号',zone:'作业区',estimate:'估计',interval:'估计区间',state:'处置',cost:'用量',reason:'原因码',evidence:'处理依据',drivers:'主要影响项',missing:'缺测量',hits:'命中规则'};
+const order = {key:'单号',zone:'作业区',estimate:'估计',interval:'估计区间',state:'处置',cost:'用量',reason:'原因码',evidence:'处理依据',drivers:'主要影响项',missing:'缺测量',hits:'命中规则',interval_source:'区间来源',interval_reason:'区间依据'};
 const visibleOrder = ['key','zone','estimate','state','cost'];
 let ledger;
 let focus = 6;
@@ -108,6 +108,11 @@ function showDetail() {
         const details = node('dl',undefined,'record-fields');
         Object.entries(order).forEach(([key,title]) => details.append(node('dt',title),node('dd',currentItem[key])));
         card.append(details);
+        const intervalCard = node('dl',undefined,'record-fields');
+        intervalCard.append(node('dt','区间来源'),node('dd',valueOf(currentItem.interval_source)));
+        intervalCard.append(node('dt','区间上下沿（原始值）'),node('dd',valueOf(currentItem.interval)));
+        intervalCard.append(node('dt','处置依据'),node('dd',valueOf(currentItem.interval_reason)));
+        card.append(node('h3','预测区间来源与处置依据','inner-heading'),intervalCard);
         const plan = ledger.sections.find(section => section.operating_rows);
         const fieldNotes = plan?.operating_rows.filter(item => item['关联单据'] === currentItem.key);
         if (fieldNotes?.length) {

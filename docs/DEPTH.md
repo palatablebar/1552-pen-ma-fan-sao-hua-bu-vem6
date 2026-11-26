@@ -12,7 +12,7 @@ AI/ML · 传统ML · 中型
 | M2 | 换墨记录 | 截止日和成熟标签 | `src/datecode/ink_change_audit/service.py` | `tests/test_ink_change_audit.py` |
 | M3 | 字符质量 | 原始数据到特征 | `src/datecode/print_quality_terms/service.py` | `tests/test_print_quality_terms.py` |
 | M4 | 缺陷树桩 | 训练及可重复推断 | `src/datecode/defect_stumps/service.py` | `tests/test_defect_stumps.py` |
-| M5 | 返扫核验 | 回放误差及可信区间 | `src/datecode/rescan_quality/service.py` | `tests/test_rescan_quality.py` |
+| M5 | 返扫核验 | 回放误差、分条件区间及可信区间 | `src/datecode/rescan_quality/service.py`、`strata.py` | `tests/test_rescan_quality.py`、`tests/test_interval_policy.py`、`tests/test_interval_integration.py` |
 | M6 | 批膜差异 | 差异定位和外推审查 | `src/datecode/film_stock_mix/service.py` | `tests/test_film_stock_mix.py` |
 | M7 | 相机积压 | 硬规则与额度分配 | `src/datecode/camera_backlog/service.py` | `tests/test_camera_backlog.py` |
 | M8 | 验码单 | 单据及额度证据 | `src/datecode/coder_verification/service.py` | `tests/test_coder_verification.py` |
@@ -30,3 +30,7 @@ AI/ML · 传统ML · 中型
 | TRAP-44 | 校准样本不足 | 分派前转人工判读并保留原因 | `src/datecode/rescan_quality/service.py` | `tests/test_rescan_quality.py::test_empty_calibration_requires_review` |
 | TRAP-53 | 单条推断与混批 | 复用冻结参数，各条估计完全一致 | `src/datecode/defect_stumps/service.py` | `tests/test_defect_stumps.py::test_input_batch_invariance` |
 | TRAP-54 | 特征版本与模型不配对 | 拒绝继续推断并要求重拟合 | `src/datecode/defect_stumps/service.py` | `tests/test_defect_stumps.py::test_mismatched_model_input_version_fails` |
+| TRAP-55 | 高速×多反光组合区间覆盖不足 | 组合层独立覆盖率未达 0.8 不得缩窄，兜回全班带 | `src/datecode/rescan_quality/strata.py` | `tests/test_interval_policy.py::test_combined_stratum_falls_back_when_coverage_misses_target` |
+| TRAP-56 | 区间跨复核阈值 | 下沿未达、上沿达到即转人工，舍入展示不得改判 | `src/datecode/camera_backlog/service.py` | `tests/test_interval_policy.py::test_threshold_boundary_uses_exact_float_comparison` |
+| TRAP-57 | 缺工况实测或无有效区间 | 不拿补值冒认工况，直接转人工判读 | `src/datecode/rescan_quality/strata.py` | `tests/test_interval_integration.py::test_missing_condition_measurement_routes_to_manual_review` |
+| TRAP-58 | 校准覆盖率自证泄漏 | 交叉拟合折半，核验折不参与分位带拟合 | `src/datecode/rescan_quality/strata.py` | `tests/test_interval_integration.py::test_live_and_replay_labels_cannot_enter_calibration` |

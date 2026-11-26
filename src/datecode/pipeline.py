@@ -65,6 +65,7 @@ def rows_for(plan, scored, vectors):
         order.append({'key': job.key, 'zone': job.cohort, 'estimate': job.estimate, 'interval': interval,
                       'state': job.state, 'cost': job.cost, 'reason': job.reason, 'evidence': job.summary,
                       'drivers': driver, 'missing': len(point.missing), 'hits': list(job.rule_hits),
+                      'interval_source': job.interval_source, 'interval_reason': job.interval_reason,
                       'measurements': dict(zip(('speed', 'head_gap', 'ink_age', 'film_tension', 'specular', 'frames'), point.input_values, strict=True)),
                       'unmeasured': list(point.missing), 'operations': feature_service.business_factors(vectors[job.key])})
     return order
@@ -97,9 +98,11 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     retrospective = model_service.predict(kernel, features.replay, state.fingerprint)
     calibration = model_service.predict(kernel, features.calibration, state.fingerprint)
     fitted_calibration = calibration_service.prepare_verification(calibration)
-    evaluated = calibration_service.validate_predictions(retrospective, fitted_calibration)
+    # 区间误差只认校准窗 [43,61) 内已成熟实绩；回放标签不参与区间拟合。
+    interval_registry = calibration_service.prepare_interval_registry(calibration)
+    evaluated = calibration_service.assess_predictions(retrospective, interval_registry)
     performance = calibration_service.performance(evaluated)
-    checked_live = calibration_service.validate_predictions(scored, fitted_calibration)
+    checked_live = calibration_service.assess_predictions(scored, interval_registry)
     baseline = monitor_service.fit_baseline(features.train, state.fingerprint)
     drift = monitor_service.scan_current(baseline, features.live, state.fingerprint)
     coverage = monitor_service.coverage_by_group(features.calibration, features.live)
@@ -128,7 +131,13 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
         stage_at(1, f'拟合 {len(windows.train)} 条，校准 {len(windows.calibration)} 条，回放 {len(windows.replay)} 条', cohort_service.window_evidence(windows) + cohort_service.readiness_evidence(windows, as_of)),
         stage_at(2, '特征转换版本 ' + state.fingerprint, features_glance),
         stage_at(3, kernel.name, weight_rows + model_service.inspection_rows(kernel, features) + comparison_rows(scored)),
-        stage_at(4, f'{fitted_calibration.method} · {performance.status} · {performance.count} 条回放实绩', calibration_service.calibration_evidence(performance) + [overtime] + sector),
+        stage_at(4, f'{fitted_calibration.method} · {performance.status} · {performance.count} 条回放实绩',
+                 calibration_service.calibration_evidence(performance)
+                 + [{'区间库目录': '校准窗成熟实绩拟合，回放标签不参与'}]
+                 + calibration_service.registry_evidence(interval_registry)
+                 + [{'当班逐单区间来源': '每行可在单据详情复核'}]
+                 + calibration_service.interval_source_rows(checked_live)
+                 + [overtime] + sector),
         stage_at(5, f'{drift.status} · {len(drift.domain)} 张单据需外推判读', monitor_service.shift_evidence(drift, coverage) + operating_shift),
         stage_at(6, f'本班占用 {allocation.capacity-allocation.balance} / {allocation.capacity} 个工位单位', dispatch_service.action_evidence(allocation) + dispatch_service.operating_group(checked_live, allocation)),
         stage_at(7, f'处置凭证 {closed.stamp} · 额度守恒', audit_service.reconciliation_evidence(closed) + field_evidence['执行业务单']),
@@ -138,7 +147,7 @@ def execute(documents, capacity=12, mode='balanced', *, as_of=96):
     points = [{'label': row['key'], 'value': row['estimate'], 'state': row['state'], 'zone': row['zone'],
                'upper': row['interval'], 'cost': row['cost']} for row in sorted(row_list, key=lambda row: row['key'])]
     def estimate(vector):
-        return calibration_service.check_point(model_service.predict_one(kernel, vector), fitted_calibration).estimate
+        return calibration_service.assess_point(model_service.predict_one(kernel, vector), interval_registry).estimate
 
     # Compare interventions against frozen features, model and calibration;
     # scenario estimates never overwrite the base ticket or its decision.

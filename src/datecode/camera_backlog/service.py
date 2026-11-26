@@ -41,6 +41,18 @@ def confidence_weight(estimate, cutoff):
     return bounded / (1 + bounded)
 
 
+def interval_position(assessment, trigger):
+    """按原始浮点区间上下沿相对复核阈值定位，比较不经过任何舍入。"""
+
+    if assessment.lower is None or assessment.upper is None:
+        return 'invalid'
+    if assessment.upper < trigger:
+        return 'below'
+    if assessment.lower >= trigger:
+        return 'above'
+    return 'cross'
+
+
 def recommend(assessment, attention, policy):
     raw = assessment.raw
     data = measures(raw.input_values)
@@ -50,24 +62,52 @@ def recommend(assessment, attention, policy):
     cost = expected_load(data)
     if not isfinite(estimate) or not 1 <= cost <= 12:
         raise ValueError('处置量不在有效范围')
+    selection = assessment.interval
+    interval_source = '—' if selection is None else selection.source
+    interval_reason = '—' if selection is None else selection.reason
+    interval_fields = {'interval_source': interval_source, 'interval_reason': interval_reason}
     if domain_codes and domain_codes[0].hard:
         state = '暂停'
         reason = domain_codes[0].rule_id
         summary = domain_codes[0].meaning
     elif raw.key in attention or assessment.uncertain:
         state = '人工判读'
-        reason = 'OUT_OF_REFERENCE' if raw.key in attention else 'INSUFFICIENT_CALIBRATION'
-        summary = '分布偏移或校准量不足，需核对原始单据'
-    elif domain_codes or estimate >= policy.trigger:
+        if raw.key in attention:
+            reason = 'OUT_OF_REFERENCE'
+            summary = '分布偏移或超训练域，需核对原始单据'
+        elif selection is not None and not selection.eligible:
+            reason = 'INTERVAL_UNAVAILABLE'
+            summary = selection.reason
+        else:
+            reason = 'INSUFFICIENT_CALIBRATION'
+            summary = '校准量不足，需核对原始单据'
+    elif domain_codes:
         state = '候选'
-        reason = domain_codes[0].rule_id if domain_codes else 'ABOVE_TRIGGER'
-        summary = domain_codes[0].meaning if domain_codes else '达到本班复核阈值'
+        reason = domain_codes[0].rule_id
+        summary = domain_codes[0].meaning
+    elif selection is not None and selection.eligible:
+        # 无规则命中：上沿未达阈值观察，下沿达到才派单，区间跨线转人工；
+        # 全部使用未舍入的上下沿原值，舍入展示不得改变处置。
+        position = interval_position(assessment, policy.trigger)
+        if position == 'below':
+            state, reason, summary = '观察', 'BELOW_TRIGGER', '区间上沿未达复核阈值，保留记录并等待巡查'
+        elif position == 'above':
+            state, reason, summary = '候选', 'INTERVAL_ABOVE_TRIGGER', '区间下沿达到复核阈值，列入当班复核'
+        elif position == 'cross':
+            state, reason, summary = '人工判读', 'INTERVAL_CROSSES', '预测区间跨越复核阈值，需人工判读'
+        else:
+            state, reason, summary = '人工判读', 'INTERVAL_UNAVAILABLE', '无有效区间，需人工判读'
+    elif estimate >= policy.trigger:
+        state = '候选'
+        reason = 'ABOVE_TRIGGER'
+        summary = '达到本班复核阈值'
     else:
         state = '观察'
         reason = 'BELOW_TRIGGER'
         summary = '保留记录并等待下一次巡查'
     return Job(raw.key, raw.cohort, round(estimate, 4), assessment.lower, assessment.upper, cost,
-               state, reason, summary, round(level, 5), tuple(item.rule_id for item in domain_codes))
+               state, reason, summary, round(level, 5), tuple(item.rule_id for item in domain_codes),
+               **interval_fields)
 
 
 class ShiftAllocation:

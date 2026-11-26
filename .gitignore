@@ -33,3 +33,6 @@ venv/
 target/
 *.o
 *.obj
+
+# 本地引导的依赖目录
+.pydeps/

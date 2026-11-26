@@ -41,6 +41,8 @@ class Job:
     summary: str
     priority: float
     rule_hits: tuple[str, ...]
+    interval_source: str = '—'
+    interval_reason: str = '—'
 
     def change(self, state, reason, summary):
         return replace(self, state=state, reason=reason, summary=summary)
